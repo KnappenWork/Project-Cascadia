@@ -1,0 +1,62 @@
+name: Build ioprops (iOS ARMv7)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Show Xcode toolchain
+        run: |
+          xcode-select -p
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+
+      - name: Install ldid
+        run: brew install ldid
+
+      - name: Build ioprops
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          cd devices/a5/tools/mtdump
+          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+
+          mkdir -p ../../build
+
+          clang -arch armv7 \
+            -miphoneos-version-min=8.0 \
+            -isysroot "$SDK" \
+            -marm -Os -Wall \
+            -c ioprops.c -o /tmp/ioprops.o
+
+          clang -arch armv7 \
+            -miphoneos-version-min=8.0 \
+            -nostdlib \
+            /tmp/ioprops.o \
+            stubs/libSystem.tbd \
+            stubs/IOKit.tbd \
+            stubs/CoreFoundation.tbd \
+            -o ../../build/ioprops
+
+          ldid -S ../../build/ioprops
+
+          file ../../build/ioprops
+          otool -hv ../../build/ioprops
+          otool -hv ../../build/ioprops | grep -q 'ARM'
+
+      - name: Upload ioprops binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: ioprops-armv7
+          path: devices/a5/build/ioprops
+          if-no-files-found: error
